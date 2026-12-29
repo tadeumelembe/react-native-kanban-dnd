@@ -9,16 +9,27 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 
-import { type BoardConfig, BoardContext, type BoardContextValue, useDragState } from './context';
+import { announce, defaultAccessibilityMessages } from './accessibility';
+import {
+  type BoardConfig,
+  BoardContext,
+  type BoardContextValue,
+  type FocusRequest,
+  useDragState,
+} from './context';
 import { type ActiveDrag, DragOverlay } from './DragOverlay';
 import { getDropIndex } from './getDropIndex';
 import { KanbanColumn } from './KanbanColumn';
+import { canMoveCard, getMoveTargets } from './moveRules';
 import { useKanbanTheme } from './theme';
 import type { KanbanBoardProps, KanbanCardBase, KanbanCardData, KanbanColumnData } from './types';
 
 const AnimatedScrollView = Animated.createAnimatedComponent(ScrollView);
 
 type AnyColumn = KanbanColumnData<KanbanCardBase>;
+
+/** How long (ms) the app has to apply a non-drag move before focus stops following it. */
+const FOCUS_REQUEST_TIMEOUT = 3000;
 
 export function KanbanBoard<
   TCard extends KanbanCardBase = KanbanCardData,
@@ -45,6 +56,8 @@ export function KanbanBoard<
     renderColumnFooter,
     renderEmptyColumn,
     canDragCard,
+    canDropCard,
+    accessibilityMessages,
   } = props;
 
   const theme = useKanbanTheme(themeOverrides, colorScheme);
@@ -56,6 +69,7 @@ export function KanbanBoard<
 
   const [active, setActive] = useState<ActiveDrag | null>(null);
   const [dropCount, setDropCount] = useState(0);
+  const focusRequest = useRef<FocusRequest | null>(null);
 
   // Latest props for the drag callbacks, so they stay stable across renders.
   const latest = useRef(props);
@@ -84,19 +98,17 @@ export function KanbanBoard<
 
   const startDrag = useCallback(
     (cardId: string, columnId: string, index: number, width: number) => {
-      const { columns: cols, canDropCard, onDragStart } = latest.current;
-      const column = cols.find((c) => c.id === columnId);
-      const card = column?.cards.find((c) => c.id === cardId);
-      if (!column || !card) return;
+      const { onDragStart } = latest.current;
+      focusRequest.current = null;
+      const info = getMoveTargets(latest.current.columns, cardId, latest.current);
+      if (!info) return;
+      const { card, fromColumn: column } = info;
 
-      if (canDropCard) {
-        const blocked: Record<string, boolean> = {};
-        for (const target of cols) {
-          if (target.id !== columnId && !canDropCard(card, column, target))
-            blocked[target.id] = true;
-        }
-        drag.blockedColumns.set(blocked);
+      const blocked: Record<string, boolean> = {};
+      for (const target of info.targets) {
+        if (!target.allowed) blocked[target.column.id] = true;
       }
+      drag.blockedColumns.set(blocked);
       setActive({ card, column: column as AnyColumn, index, width });
       onDragStart?.({ card, columnId, index });
     },
@@ -111,21 +123,17 @@ export function KanbanBoard<
       toColumnId: string | null,
       toIndex: number
     ) => {
-      const { columns: cols, canDropCard, onDragEnd, onMoveCard } = latest.current;
+      const { columns: cols, onDragEnd, onMoveCard } = latest.current;
       setActive(null);
 
-      const fromColumn = cols.find((c) => c.id === fromColumnId);
-      const card = fromColumn?.cards.find((c) => c.id === cardId);
-      const toColumn = cols.find((c) => c.id === toColumnId);
-      if (!fromColumn || !card) {
+      const card = cols.find((c) => c.id === fromColumnId)?.cards.find((c) => c.id === cardId);
+      if (!card) {
         resetDrag();
         return;
       }
 
-      const allowed =
-        toColumn !== undefined &&
-        (toColumn.id === fromColumnId || !canDropCard || canDropCard(card, fromColumn, toColumn));
-      const target = allowed ? toColumn.id : null;
+      const allowed = toColumnId !== null && canMoveCard(cols, cardId, toColumnId, latest.current);
+      const target = allowed ? toColumnId : null;
       onDragEnd?.({
         card,
         fromColumnId,
@@ -142,6 +150,49 @@ export function KanbanBoard<
       setDropCount((n) => n + 1);
     },
     [resetDrag]
+  );
+
+  const messages = useMemo(
+    () =>
+      ({
+        ...defaultAccessibilityMessages,
+        ...accessibilityMessages,
+      }) as BoardConfig['accessibilityMessages'],
+    [accessibilityMessages]
+  );
+
+  const moveCardTo = useCallback(
+    (cardId: string, toColumnId: string, toIndex: number) => {
+      const { columns: cols, onMoveCard } = latest.current;
+      if (drag.activeId.get() !== null) return;
+      const info = getMoveTargets(cols, cardId, latest.current);
+      const toColumn = cols.find((c) => c.id === toColumnId);
+      if (!info || !toColumn) return;
+      const { card, fromColumn, fromIndex } = info;
+
+      if (!canMoveCard(cols, cardId, toColumnId, latest.current)) {
+        announce(
+          info.canMove
+            ? messages.blocked({ card, fromColumn, toColumn })
+            : messages.locked({ card, column: fromColumn })
+        );
+        return;
+      }
+
+      const count =
+        toColumn.id === fromColumn.id ? toColumn.cards.length : toColumn.cards.length + 1;
+      const index = Math.max(0, Math.min(toIndex, count - 1));
+      if (toColumn.id === fromColumn.id && index === fromIndex) return;
+
+      focusRequest.current = {
+        cardId,
+        columnId: toColumnId,
+        message: messages.moved({ card, column: toColumn, index, count }),
+        expiresAt: Date.now() + FOCUS_REQUEST_TIMEOUT,
+      };
+      onMoveCard({ card, fromColumnId: fromColumn.id, fromIndex, toColumnId, toIndex: index });
+    },
+    [drag, messages]
   );
 
   const scrollHandler = useAnimatedScrollHandler((e) => {
@@ -228,6 +279,8 @@ export function KanbanBoard<
       renderColumnFooter: renderColumnFooter as BoardConfig['renderColumnFooter'],
       renderEmptyColumn: renderEmptyColumn as BoardConfig['renderEmptyColumn'],
       canDragCard: canDragCard as BoardConfig['canDragCard'],
+      canDropCard: canDropCard as BoardConfig['canDropCard'],
+      accessibilityMessages: messages,
     }),
     [
       theme,
@@ -247,13 +300,25 @@ export function KanbanBoard<
       renderColumnFooter,
       renderEmptyColumn,
       canDragCard,
+      canDropCard,
+      messages,
     ]
   );
 
   const isDragging = active !== null;
   const context = useMemo<BoardContextValue>(
-    () => ({ drag, config, containerRef, isDragging, startDrag, endDrag }),
-    [drag, config, isDragging, startDrag, endDrag]
+    () => ({
+      drag,
+      config,
+      containerRef,
+      columns: columns as AnyColumn[],
+      isDragging,
+      focusRequest,
+      moveCardTo,
+      startDrag,
+      endDrag,
+    }),
+    [drag, config, columns, isDragging, moveCardTo, startDrag, endDrag]
   );
 
   return (

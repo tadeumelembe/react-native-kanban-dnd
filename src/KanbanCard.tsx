@@ -1,5 +1,12 @@
-import { useMemo } from 'react';
-import { type LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo } from 'react';
+import {
+  type AccessibilityActionEvent,
+  AccessibilityInfo,
+  type LayoutChangeEvent,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   measure,
@@ -9,7 +16,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { announce } from './accessibility';
 import { type BoardConfig, getCardOffset, useBoardContext } from './context';
+import { getMoveTargets } from './moveRules';
 import type { KanbanCardBase, KanbanCardData, KanbanColumnData } from './types';
 
 /** The built-in card look, used when `renderCard` is not provided. */
@@ -52,12 +61,59 @@ type CardProps = {
 };
 
 export function KanbanCard({ card, column, index }: CardProps) {
-  const { drag, config, containerRef, startDrag, endDrag } = useBoardContext();
+  const { drag, config, containerRef, columns, focusRequest, moveCardTo, startDrag, endDrag } =
+    useBoardContext();
   const ref = useAnimatedRef<Animated.View>();
   const id = card.id;
   const columnId = column.id;
-  const { cardGap, longPressDelay } = config;
+  const { cardGap, longPressDelay, accessibilityMessages: messages } = config;
   const enabled = config.canDragCard ? config.canDragCard(card, column) : true;
+
+  // Non-drag moves for screen readers, checked against the same rules as dragging.
+  const targets = enabled ? (getMoveTargets(columns, id, config)?.targets ?? []) : [];
+  const accessibilityActions = [
+    ...(enabled && index > 0 ? [{ name: 'moveUp', label: messages.moveUp }] : []),
+    ...(enabled && index < column.cards.length - 1
+      ? [{ name: 'moveDown', label: messages.moveDown }]
+      : []),
+    ...targets.map(({ column: target, allowed }) => ({
+      name: `moveTo:${target.id}`,
+      label: messages.moveToColumn({ card, column: target, allowed }),
+    })),
+  ];
+
+  const onAccessibilityAction = (e: AccessibilityActionEvent) => {
+    const name = e.nativeEvent.actionName;
+    if (name === 'moveUp') moveCardTo(id, columnId, index - 1);
+    else if (name === 'moveDown') moveCardTo(id, columnId, index + 1);
+    else if (name.startsWith('moveTo:')) {
+      const toColumnId = name.slice('moveTo:'.length);
+      const target = columns.find((c) => c.id === toColumnId);
+      if (target) moveCardTo(id, toColumnId, target.cards.length);
+    }
+  };
+
+  // After a non-drag move, keep focus on the card in its new position. The card
+  // remounts when it changes column, so the previous element is gone.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-run when the card moves within its column too.
+  useEffect(() => {
+    const pending = focusRequest.current;
+    if (pending?.cardId !== id) return;
+    if (pending.columnId !== columnId || Date.now() > pending.expiresAt) {
+      focusRequest.current = null;
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      const request = focusRequest.current;
+      if (request?.cardId !== id) return;
+      focusRequest.current = null;
+      if (ref.current) {
+        AccessibilityInfo.sendAccessibilityEvent(ref.current, 'focus');
+      }
+      announce(request.message);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [id, columnId, index, focusRequest]);
 
   const onLayout = (e: LayoutChangeEvent) => {
     const { y, height } = e.nativeEvent.layout;
@@ -128,6 +184,10 @@ export function KanbanCard({ card, column, index }: CardProps) {
       <Animated.View
         ref={ref}
         onLayout={onLayout}
+        accessible
+        accessibilityActions={accessibilityActions}
+        onAccessibilityAction={onAccessibilityAction}
+        accessibilityHint={enabled ? undefined : messages.locked({ card, column })}
         style={[{ marginBottom: cardGap }, animatedStyle]}>
         {renderCardContent(config, card, column, index, false)}
       </Animated.View>
