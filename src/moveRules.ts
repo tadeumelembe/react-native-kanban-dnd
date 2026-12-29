@@ -39,17 +39,30 @@ export function getMoveTargets<
     const fromIndex = fromColumn.cards.findIndex((c) => c.id === cardId);
     if (fromIndex === -1) continue;
 
-    const card = fromColumn.cards[fromIndex];
-    const canMove = rules.canDragCard ? rules.canDragCard(card, fromColumn) : true;
-    const targets = columns
-      .filter((column) => column.id !== fromColumn.id)
-      .map((column) => ({
-        column,
-        allowed: canMove && (!rules.canDropCard || rules.canDropCard(card, fromColumn, column)),
-      }));
-    return { card, fromColumn, fromIndex, canMove, targets };
+    return getMoveTargetsFrom(columns, fromColumn, fromIndex, rules);
   }
   return null;
+}
+
+/** `getMoveTargets` for a card whose position is already known, without searching the board. */
+export function getMoveTargetsFrom<
+  TCard extends KanbanCardBase,
+  TColumn extends KanbanColumnData<TCard>,
+>(
+  columns: TColumn[],
+  fromColumn: TColumn,
+  fromIndex: number,
+  rules: KanbanMoveRules<TCard, TColumn>
+): KanbanMoveTargets<TCard, TColumn> {
+  const card = fromColumn.cards[fromIndex];
+  const canMove = rules.canDragCard ? rules.canDragCard(card, fromColumn) : true;
+  const targets = columns
+    .filter((column) => column.id !== fromColumn.id)
+    .map((column) => ({
+      column,
+      allowed: canMove && (!rules.canDropCard || rules.canDropCard(card, fromColumn, column)),
+    }));
+  return { card, fromColumn, fromIndex, canMove, targets };
 }
 
 /** Whether the board's rules allow moving the card into `toColumnId`. */

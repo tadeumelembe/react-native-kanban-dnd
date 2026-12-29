@@ -128,12 +128,11 @@ export type FocusRequest = {
   expiresAt: number;
 };
 
+/** Stays the same during a drag or a move, so cards don't all re-render. */
 export interface BoardContextValue {
   drag: DragState;
   config: BoardConfig;
   containerRef: AnimatedRef<Animated.View>;
-  columns: AnyColumn[];
-  isDragging: boolean;
   focusRequest: RefObject<FocusRequest | null>;
   /** Moves a card without dragging (accessibility actions), checking the board's rules. */
   moveCardTo: (cardId: string, toColumnId: string, toIndex: number) => void;
@@ -148,6 +147,9 @@ export interface BoardContextValue {
 }
 
 export const BoardContext = createContext<BoardContextValue | null>(null);
+
+/** Board data, kept apart from `BoardContext` because it changes on every move. */
+export const ColumnsContext = createContext<AnyColumn[]>([]);
 
 export function useBoardContext() {
   const ctx = useContext(BoardContext);

@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -17,6 +17,8 @@ import {
   KanbanBoard,
   type KanbanMoveEvent,
   type KanbanMoveRules,
+  type KanbanRenderCardInfo,
+  type KanbanRenderColumnInfo,
   useKanbanBoard,
 } from 'react-native-kanban-dnd';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -54,12 +56,62 @@ export default function BoardScreen() {
   const { columns, setColumns, onMoveCard } = useKanbanBoard<Task>(COLUMNS);
   const [movingId, setMovingId] = useState<string | null>(null);
 
-  const addCard = (columnId: string, title: string) => {
-    const card: Task = { id: String(nextId++), title, priority: 'low' };
-    setColumns((prev) =>
-      prev.map((c) => (c.id === columnId ? { ...c, cards: [...c.cards, card] } : c))
-    );
-  };
+  // Stable props, so a move only re-renders the cards in the affected columns.
+  const theme = useMemo(
+    () => ({
+      columnBackground: colors.background,
+      columnHighlightBackground: colors.highlight,
+      cardBackground: colors.card,
+      cardBorder: colors.border,
+      text: colors.text,
+      mutedText: colors.muted,
+    }),
+    [colors]
+  );
+
+  const renderCard = useCallback(
+    ({ card, isDragging }: KanbanRenderCardInfo<Task, KanbanColumnData<Task>>) => (
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: colors.card, borderColor: isDragging ? colors.tint : colors.border },
+        ]}>
+        <View style={[styles.priority, { backgroundColor: PRIORITY_COLORS[card.priority] }]} />
+        <View style={styles.cardBody}>
+          <View style={styles.cardHeader}>
+            <Text style={[styles.cardTitle, { color: colors.text }]}>{card.title}</Text>
+            {card.locked ? (
+              <Text style={[styles.cardAction, { color: colors.muted }]}>Locked</Text>
+            ) : (
+              <Pressable hitSlop={8} onPress={() => setMovingId(card.id)}>
+                <Text style={[styles.cardAction, { color: colors.tint }]}>Move</Text>
+              </Pressable>
+            )}
+          </View>
+          {card.description ? (
+            <Text style={[styles.cardDescription, { color: colors.muted }]}>{card.description}</Text>
+          ) : null}
+          <Text style={[styles.priorityLabel, { color: PRIORITY_COLORS[card.priority] }]}>
+            {card.priority.toUpperCase()}
+          </Text>
+        </View>
+      </View>
+    ),
+    [colors]
+  );
+
+  const renderColumnFooter = useCallback(
+    ({ column }: KanbanRenderColumnInfo<Task, KanbanColumnData<Task>>) => {
+      const addCard = (title: string) => {
+        const card: Task = { id: String(nextId++), title, priority: 'low' };
+        setColumns((prev) =>
+          prev.map((c) => (c.id === column.id ? { ...c, cards: [...c.cards, card] } : c))
+        );
+      };
+      return <AddCardFooter colors={colors} onSubmit={addCard} />;
+    },
+    [colors, setColumns]
+  );
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'android' ? 'height' : 'padding'}>
@@ -71,46 +123,11 @@ export default function BoardScreen() {
           onDragEnd={({ toColumnId }) => toColumnId && Haptics.selectionAsync()}
           {...rules}
           accessibilityMessages={accessibilityMessages}
-          theme={{
-            columnBackground: colors.background,
-            columnHighlightBackground: colors.highlight,
-            cardBackground: colors.card,
-            cardBorder: colors.border,
-            text: colors.text,
-            mutedText: colors.muted,
-          }}
-          styles={{ columnTitle: styles.columnTitle }}
+          theme={theme}
+          styles={boardStyles}
           columnWidth={290}
-          renderCard={({ card, isDragging }) => (
-            <View
-              style={[
-                styles.card,
-                { backgroundColor: colors.card, borderColor: isDragging ? colors.tint : colors.border },
-              ]}>
-              <View style={[styles.priority, { backgroundColor: PRIORITY_COLORS[card.priority] }]} />
-              <View style={styles.cardBody}>
-                <View style={styles.cardHeader}>
-                  <Text style={[styles.cardTitle, { color: colors.text }]}>{card.title}</Text>
-                  {card.locked ? (
-                    <Text style={[styles.cardAction, { color: colors.muted }]}>Locked</Text>
-                  ) : (
-                    <Pressable hitSlop={8} onPress={() => setMovingId(card.id)}>
-                      <Text style={[styles.cardAction, { color: colors.tint }]}>Move</Text>
-                    </Pressable>
-                  )}
-                </View>
-                {card.description ? (
-                  <Text style={[styles.cardDescription, { color: colors.muted }]}>{card.description}</Text>
-                ) : null}
-                <Text style={[styles.priorityLabel, { color: PRIORITY_COLORS[card.priority] }]}>
-                  {card.priority.toUpperCase()}
-                </Text>
-              </View>
-            </View>
-          )}
-          renderColumnFooter={({ column }) => (
-            <AddCardFooter colors={colors} onSubmit={(title) => addCard(column.id, title)} />
-          )}
+          renderCard={renderCard}
+          renderColumnFooter={renderColumnFooter}
         />
         <MoveSheet
           columns={columns}
@@ -331,3 +348,5 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
 });
+
+const boardStyles = { columnTitle: styles.columnTitle };

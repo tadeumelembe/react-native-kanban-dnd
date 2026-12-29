@@ -81,7 +81,8 @@ export function Board() {
 - Each card is one screen reader element, so buttons inside `renderCard` aren't separately reachable by VoiceOver or TalkBack. The built-in move actions cover moving.
 - **Don't wrap cards in your own `Pressable` with long-press handlers or gesture detectors** that compete with the drag gesture. A short-tap `onPress` for opening details usually works alongside the drag, but test it on a device.
 - **Don't nest the board inside a vertical `ScrollView`.** The board scrolls horizontally and each column scrolls vertically, with auto-scroll near the edges.
-- **Keep `theme` and `styles` objects stable** (hoist them out of the component, or `useMemo` them) to avoid recomputing the board config on every render.
+- **Keep board props stable** so a move only re-renders the cards in the affected columns. Hoist `theme`, `styles`, `accessibilityMessages`, the `render*` functions, `canDragCard`, and `canDropCard` out of the component, or wrap them in `useMemo`/`useCallback`. An inline one re-renders every card whenever the parent renders. `onMoveCard`, `onDragStart`, and `onDragEnd` can be inline.
+- **Update `columns` immutably** and keep unchanged column and card objects as they are, like `moveCard` does. Mutated objects won't re-render.
 - **For a text input in a column footer**, wrap the screen in `KeyboardAvoidingView` (`behavior="padding"` on iOS, `"height"` on Android).
 - For new cards, generate unique ids (for example `crypto.randomUUID()` or a counter). Never use the array index.
 

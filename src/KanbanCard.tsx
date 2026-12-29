@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { memo, useContext, useEffect, useMemo } from 'react';
 import {
   type AccessibilityActionEvent,
   AccessibilityInfo,
@@ -17,8 +17,8 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { announce } from './accessibility';
-import { type BoardConfig, getCardOffset, useBoardContext } from './context';
-import { getMoveTargets } from './moveRules';
+import { type BoardConfig, ColumnsContext, getCardOffset, useBoardContext } from './context';
+import { getMoveTargetsFrom } from './moveRules';
 import type { KanbanCardBase, KanbanCardData, KanbanColumnData } from './types';
 
 /** The built-in card look, used when `renderCard` is not provided. */
@@ -60,36 +60,66 @@ type CardProps = {
   index: number;
 };
 
-export function KanbanCard({ card, column, index }: CardProps) {
-  const { drag, config, containerRef, columns, focusRequest, moveCardTo, startDrag, endDrag } =
+type CardAction = { name: string; label: string };
+
+/**
+ * Works out the card's screen reader actions. They can depend on every column, so
+ * this part runs on each move; `CardView` only re-renders if the result differs.
+ */
+export const KanbanCard = memo(function KanbanCard({ card, column, index }: CardProps) {
+  const { config } = useBoardContext();
+  const columns = useContext(ColumnsContext);
+  const messages = config.accessibilityMessages;
+
+  // Non-drag moves for screen readers, checked against the same rules as dragging.
+  const { canMove, targets } = getMoveTargetsFrom(columns, column, index, config);
+  const actions: CardAction[] = [];
+  if (canMove) {
+    if (index > 0) actions.push({ name: 'moveUp', label: messages.moveUp });
+    if (index < column.cards.length - 1) {
+      actions.push({ name: 'moveDown', label: messages.moveDown });
+    }
+    for (const { column: target, allowed } of targets) {
+      actions.push({
+        name: `moveTo:${target.id}`,
+        label: messages.moveToColumn({ card, column: target, allowed }),
+      });
+    }
+  }
+
+  return <CardView card={card} column={column} index={index} enabled={canMove} actions={actions} />;
+});
+
+type CardViewProps = CardProps & { enabled: boolean; actions: CardAction[] };
+
+function areCardViewPropsEqual(prev: CardViewProps, next: CardViewProps) {
+  return (
+    prev.card === next.card &&
+    prev.column === next.column &&
+    prev.index === next.index &&
+    prev.enabled === next.enabled &&
+    prev.actions.length === next.actions.length &&
+    prev.actions.every(
+      (action, i) => action.name === next.actions[i].name && action.label === next.actions[i].label
+    )
+  );
+}
+
+const CardView = memo(function CardView({ card, column, index, enabled, actions }: CardViewProps) {
+  const { drag, config, containerRef, focusRequest, moveCardTo, startDrag, endDrag } =
     useBoardContext();
   const ref = useAnimatedRef<Animated.View>();
   const id = card.id;
   const columnId = column.id;
   const { cardGap, longPressDelay, accessibilityMessages: messages } = config;
-  const enabled = config.canDragCard ? config.canDragCard(card, column) : true;
-
-  // Non-drag moves for screen readers, checked against the same rules as dragging.
-  const targets = enabled ? (getMoveTargets(columns, id, config)?.targets ?? []) : [];
-  const accessibilityActions = [
-    ...(enabled && index > 0 ? [{ name: 'moveUp', label: messages.moveUp }] : []),
-    ...(enabled && index < column.cards.length - 1
-      ? [{ name: 'moveDown', label: messages.moveDown }]
-      : []),
-    ...targets.map(({ column: target, allowed }) => ({
-      name: `moveTo:${target.id}`,
-      label: messages.moveToColumn({ card, column: target, allowed }),
-    })),
-  ];
 
   const onAccessibilityAction = (e: AccessibilityActionEvent) => {
     const name = e.nativeEvent.actionName;
     if (name === 'moveUp') moveCardTo(id, columnId, index - 1);
     else if (name === 'moveDown') moveCardTo(id, columnId, index + 1);
     else if (name.startsWith('moveTo:')) {
-      const toColumnId = name.slice('moveTo:'.length);
-      const target = columns.find((c) => c.id === toColumnId);
-      if (target) moveCardTo(id, toColumnId, target.cards.length);
+      // Clamped to the end of the column.
+      moveCardTo(id, name.slice('moveTo:'.length), Number.POSITIVE_INFINITY);
     }
   };
 
@@ -185,7 +215,7 @@ export function KanbanCard({ card, column, index }: CardProps) {
         ref={ref}
         onLayout={onLayout}
         accessible
-        accessibilityActions={accessibilityActions}
+        accessibilityActions={actions}
         onAccessibilityAction={onAccessibilityAction}
         accessibilityHint={enabled ? undefined : messages.locked({ card, column })}
         style={[{ marginBottom: cardGap }, animatedStyle]}>
@@ -193,7 +223,7 @@ export function KanbanCard({ card, column, index }: CardProps) {
       </Animated.View>
     </GestureDetector>
   );
-}
+}, areCardViewPropsEqual);
 
 const styles = StyleSheet.create({
   card: {

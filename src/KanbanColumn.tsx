@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { type LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import Animated, {
@@ -28,8 +29,10 @@ const EMPTY_FRAME: ColumnFrame = {
   contentHeight: 0,
 };
 
-export function KanbanColumn({ column }: { column: KanbanColumnData<KanbanCardBase> }) {
-  const { drag, config, isDragging } = useBoardContext();
+type ColumnProps = { column: KanbanColumnData<KanbanCardBase>; isDragging: boolean };
+
+export const KanbanColumn = memo(function KanbanColumn({ column, isDragging }: ColumnProps) {
+  const { drag, config } = useBoardContext();
   const { theme, styles: custom, autoScrollThreshold, autoScrollSpeed } = config;
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
   const id = column.id;
@@ -149,7 +152,7 @@ export function KanbanColumn({ column }: { column: KanbanColumnData<KanbanCardBa
       </View>
     </Animated.View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   column: {
