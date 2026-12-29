@@ -11,6 +11,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { getAutoScrollStep } from './autoScroll';
 import { type ColumnFrame, useBoardContext } from './context';
 import { KanbanCard } from './KanbanCard';
 import type { KanbanCardBase, KanbanColumnData } from './types';
@@ -58,18 +59,19 @@ export function KanbanColumn({ column }: { column: KanbanColumnData<KanbanCardBa
   });
 
   // Scroll this column while a card is held near its top or bottom edge.
-  useFrameCallback(() => {
+  useFrameCallback(({ timeSincePreviousFrame }) => {
     if (drag.activeId.get() === null || drag.hoverColumn.get() !== id) return;
     const frame = drag.columnFrames.get()[id];
     if (!frame) return;
 
     const y = drag.pointer.get().y - (frame.y + frame.bodyY);
-    let step = 0;
-    if (y < autoScrollThreshold) {
-      step = -autoScrollSpeed * (1 - Math.max(y, 0) / autoScrollThreshold);
-    } else if (y > frame.bodyHeight - autoScrollThreshold) {
-      step = autoScrollSpeed * (1 - Math.max(frame.bodyHeight - y, 0) / autoScrollThreshold);
-    }
+    const step = getAutoScrollStep({
+      position: y,
+      size: frame.bodyHeight,
+      threshold: autoScrollThreshold,
+      speed: autoScrollSpeed,
+      elapsed: timeSincePreviousFrame,
+    });
     if (step === 0) return;
 
     const current = drag.columnScroll.get()[id] ?? 0;

@@ -10,6 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { announce, defaultAccessibilityMessages } from './accessibility';
+import { getAutoScrollStep } from './autoScroll';
 import {
   type BoardConfig,
   BoardContext,
@@ -21,6 +22,7 @@ import { type ActiveDrag, DragOverlay } from './DragOverlay';
 import { getDropIndex } from './getDropIndex';
 import { KanbanColumn } from './KanbanColumn';
 import { canMoveCard, getMoveTargets } from './moveRules';
+import { pruneKeys } from './pruneKeys';
 import { useKanbanTheme } from './theme';
 import type { KanbanBoardProps, KanbanCardBase, KanbanCardData, KanbanColumnData } from './types';
 
@@ -79,6 +81,23 @@ export function KanbanBoard<
 
   useEffect(() => {
     drag.order.set(Object.fromEntries(columns.map((c) => [c.id, c.cards.map((card) => card.id)])));
+
+    // Forget removed columns and cards. A stale column frame would keep catching
+    // drops meant for the column that took its place.
+    const columnIds = columns.map((c) => c.id);
+    const cardIds = columns.flatMap((c) => c.cards.map((card) => card.id));
+    drag.columnFrames.modify((frames) => {
+      'worklet';
+      return pruneKeys(frames, columnIds);
+    });
+    drag.columnScroll.modify((scroll) => {
+      'worklet';
+      return pruneKeys(scroll, columnIds);
+    });
+    drag.cardLayouts.modify((layouts) => {
+      'worklet';
+      return pruneKeys(layouts, cardIds);
+    });
   }, [columns, drag]);
 
   const resetDrag = useCallback(() => {
@@ -200,17 +219,18 @@ export function KanbanBoard<
   });
 
   // Each frame while dragging: auto-scroll near the edges and update the drop target.
-  useFrameCallback(() => {
+  useFrameCallback(({ timeSincePreviousFrame }) => {
     if (drag.activeId.get() === null) return;
     const { x, y } = drag.pointer.get();
     const viewport = viewportWidth.get();
 
-    let step = 0;
-    if (x < autoScrollThreshold) {
-      step = -autoScrollSpeed * (1 - Math.max(x, 0) / autoScrollThreshold);
-    } else if (x > viewport - autoScrollThreshold) {
-      step = autoScrollSpeed * (1 - Math.max(viewport - x, 0) / autoScrollThreshold);
-    }
+    const step = getAutoScrollStep({
+      position: x,
+      size: viewport,
+      threshold: autoScrollThreshold,
+      speed: autoScrollSpeed,
+      elapsed: timeSincePreviousFrame,
+    });
     if (step !== 0) {
       const maxScroll = Math.max(0, contentWidth.get() - viewport);
       const next = Math.min(maxScroll, Math.max(0, drag.boardScrollX.get() + step));
