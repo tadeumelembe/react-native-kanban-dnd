@@ -1,9 +1,15 @@
-import { createContext, useContext, useMemo } from 'react';
+import { createContext, type RefObject, useContext, useMemo } from 'react';
 import type Animated from 'react-native-reanimated';
 import { type AnimatedRef, type SharedValue, useSharedValue } from 'react-native-reanimated';
 
 import type { KanbanTheme } from './theme';
-import type { KanbanBoardProps, KanbanCardBase, KanbanColumnData, KanbanStyles } from './types';
+import type {
+  KanbanAccessibilityMessages,
+  KanbanBoardProps,
+  KanbanCardBase,
+  KanbanColumnData,
+  KanbanStyles,
+} from './types';
 
 /** Column position: `x`/`y` in board content coords, `bodyY` relative to the column. */
 export type ColumnFrame = {
@@ -107,13 +113,30 @@ export interface BoardConfig {
   renderColumnFooter?: KanbanBoardProps<AnyCard, AnyColumn>['renderColumnFooter'];
   renderEmptyColumn?: KanbanBoardProps<AnyCard, AnyColumn>['renderEmptyColumn'];
   canDragCard?: KanbanBoardProps<AnyCard, AnyColumn>['canDragCard'];
+  canDropCard?: KanbanBoardProps<AnyCard, AnyColumn>['canDropCard'];
+  accessibilityMessages: KanbanAccessibilityMessages<AnyCard, AnyColumn>;
 }
+
+/**
+ * A card to focus and an announcement to make once it renders in `columnId`.
+ * It expires so that a move the app rejected can't take focus later.
+ */
+export type FocusRequest = {
+  cardId: string;
+  columnId: string;
+  message: string;
+  expiresAt: number;
+};
 
 export interface BoardContextValue {
   drag: DragState;
   config: BoardConfig;
   containerRef: AnimatedRef<Animated.View>;
+  columns: AnyColumn[];
   isDragging: boolean;
+  focusRequest: RefObject<FocusRequest | null>;
+  /** Moves a card without dragging (accessibility actions), checking the board's rules. */
+  moveCardTo: (cardId: string, toColumnId: string, toIndex: number) => void;
   startDrag: (cardId: string, columnId: string, index: number, width: number) => void;
   endDrag: (
     cardId: string,

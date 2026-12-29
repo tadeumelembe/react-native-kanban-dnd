@@ -68,6 +68,8 @@ export function Board() {
 | Layout and typography | `styles={{ board, boardContent, column, columnHeader, columnTitle, columnCount, columnContent, card, cardTitle, cardDescription, emptyText, dragOverlay }}` |
 | Lock cards | `canDragCard={(card, column) => boolean}` |
 | Restrict columns | `canDropCard={(card, fromColumn, toColumn) => boolean}`. Blocked columns fade to `blockedColumnOpacity` while dragging. A drop there returns the card to where it started. |
+| Move without dragging | `getMoveTargets(columns, cardId, rules)` returns `{ card, fromColumn, fromIndex, canMove, targets: [{ column, allowed }] }` using the board's rules. Build a "Move to" picker with it and call the same `onMoveCard`. Keep `canDragCard`/`canDropCard` in one `KanbanMoveRules` object and spread it into the board, so the picker can't bypass them. `canMoveCard(columns, cardId, toColumnId, rules)` is the boolean form. |
+| Screen readers | Cards have built-in "Move up", "Move down", and "Move to {column}" actions; focus follows the moved card and the move is announced. Translate or explain rules with `accessibilityMessages={{ moveToColumn, moveUp, moveDown, moved, blocked, locked }}`. |
 | Haptics and analytics | `onDragStart({ card, columnId, index })`, `onDragEnd({ card, fromColumnId, fromIndex, toColumnId, toIndex })`. `toColumnId` is `null` when the drag was cancelled. |
 | Sizing and feel | `columnWidth` (280), `cardGap` (8), `columnGap` (12), `longPressDelay` (250 ms), `autoScrollThreshold` (60), `autoScrollSpeed` (12), `dragScale` (1.03), `dragRotation` ('2deg'), `showColumnCount` (true), `emptyColumnText` ('No cards') |
 
@@ -75,6 +77,8 @@ export function Board() {
 
 - **Column background colors go in `theme`, not `styles.column`.** The column background is animated for the drag highlight, so a `backgroundColor` in `styles.column` gets overridden.
 - `styles.card*` only apply to the built-in card. With `renderCard`, style the card yourself.
+- **Never apply a non-drag move with `moveCard` directly** in a picker or menu. Check it with `getMoveTargets` or `canMoveCard` and the same rules object first, or the picker bypasses `canDragCard` and `canDropCard`.
+- Each card is one screen reader element, so buttons inside `renderCard` aren't separately reachable by VoiceOver or TalkBack. The built-in move actions cover moving.
 - **Don't wrap cards in your own `Pressable` with long-press handlers or gesture detectors** that compete with the drag gesture. A short-tap `onPress` for opening details usually works alongside the drag, but test it on a device.
 - **Don't nest the board inside a vertical `ScrollView`.** The board scrolls horizontally and each column scrolls vertically, with auto-scroll near the edges.
 - **Keep `theme` and `styles` objects stable** (hoist them out of the component, or `useMemo` them) to avoid recomputing the board config on every render.

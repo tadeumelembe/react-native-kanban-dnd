@@ -1,7 +1,24 @@
 import * as Haptics from 'expo-haptics';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { KanbanBoard, useKanbanBoard } from 'react-native-kanban-dnd';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import {
+  getMoveTargets,
+  type KanbanAccessibilityMessages,
+  type KanbanColumnData,
+  KanbanBoard,
+  type KanbanMoveEvent,
+  type KanbanMoveRules,
+  useKanbanBoard,
+} from 'react-native-kanban-dnd';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { COLUMNS, type Priority, type Task } from '@/constants/data';
@@ -16,9 +33,26 @@ const PRIORITY_COLORS: Record<Priority, string> = {
 
 let nextId = 100;
 
+// One set of rules for dragging, screen reader actions, and the "Move to" picker,
+// so no path can bypass them.
+const rules: KanbanMoveRules<Task> = {
+  canDragCard: (card) => !card.locked,
+  // Only finished work can be archived.
+  canDropCard: (_card, from, to) => to.id !== 'archived' || from.id === 'done',
+};
+
+const blockedReason = (to: KanbanColumnData<Task>) =>
+  to.id === 'archived' ? 'Only cards in Done can be archived' : 'Not allowed';
+
+const accessibilityMessages: Partial<KanbanAccessibilityMessages<Task, KanbanColumnData<Task>>> = {
+  blocked: ({ toColumn }) => `Can't move to ${toColumn.title}. ${blockedReason(toColumn)}.`,
+  locked: () => "Locked, can't be moved",
+};
+
 export default function BoardScreen() {
   const colors = Colors[useColorScheme()];
   const { columns, setColumns, onMoveCard } = useKanbanBoard<Task>(COLUMNS);
+  const [movingId, setMovingId] = useState<string | null>(null);
 
   const addCard = (columnId: string, title: string) => {
     const card: Task = { id: String(nextId++), title, priority: 'low' };
@@ -35,8 +69,8 @@ export default function BoardScreen() {
           onMoveCard={onMoveCard}
           onDragStart={() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)}
           onDragEnd={({ toColumnId }) => toColumnId && Haptics.selectionAsync()}
-          // Only finished work can be archived.
-          canDropCard={(_card, from, to) => to.id !== 'archived' || from.id === 'done'}
+          {...rules}
+          accessibilityMessages={accessibilityMessages}
           theme={{
             columnBackground: colors.background,
             columnHighlightBackground: colors.highlight,
@@ -55,7 +89,16 @@ export default function BoardScreen() {
               ]}>
               <View style={[styles.priority, { backgroundColor: PRIORITY_COLORS[card.priority] }]} />
               <View style={styles.cardBody}>
-                <Text style={[styles.cardTitle, { color: colors.text }]}>{card.title}</Text>
+                <View style={styles.cardHeader}>
+                  <Text style={[styles.cardTitle, { color: colors.text }]}>{card.title}</Text>
+                  {card.locked ? (
+                    <Text style={[styles.cardAction, { color: colors.muted }]}>Locked</Text>
+                  ) : (
+                    <Pressable hitSlop={8} onPress={() => setMovingId(card.id)}>
+                      <Text style={[styles.cardAction, { color: colors.tint }]}>Move</Text>
+                    </Pressable>
+                  )}
+                </View>
                 {card.description ? (
                   <Text style={[styles.cardDescription, { color: colors.muted }]}>{card.description}</Text>
                 ) : null}
@@ -69,8 +112,86 @@ export default function BoardScreen() {
             <AddCardFooter colors={colors} onSubmit={(title) => addCard(column.id, title)} />
           )}
         />
+        <MoveSheet
+          columns={columns}
+          cardId={movingId}
+          colors={colors}
+          onMove={onMoveCard}
+          onClose={() => setMovingId(null)}
+        />
       </SafeAreaView>
     </KeyboardAvoidingView>
+  );
+}
+
+/** A non-drag way to move a card, using the same rules and handler as a drop. */
+function MoveSheet({
+  columns,
+  cardId,
+  colors,
+  onMove,
+  onClose,
+}: {
+  columns: KanbanColumnData<Task>[];
+  cardId: string | null;
+  colors: (typeof Colors)[keyof typeof Colors];
+  onMove: (event: KanbanMoveEvent<Task>) => void;
+  onClose: () => void;
+}) {
+  const info = cardId ? getMoveTargets(columns, cardId, rules) : null;
+
+  return (
+    <Modal visible={info !== null} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={styles.sheetContainer}>
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+        />
+        {info ? (
+          <View style={[styles.sheet, { backgroundColor: colors.card }]}>
+            <Text style={[styles.sheetTitle, { color: colors.text }]} accessibilityRole="header">
+              Move “{info.card.title}”
+            </Text>
+            <Text style={[styles.sheetMuted, { color: colors.muted }]}>
+              Currently in {info.fromColumn.title}
+            </Text>
+            {info.targets.map(({ column, allowed }) => (
+              <Pressable
+                key={column.id}
+                disabled={!allowed}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !allowed }}
+                accessibilityHint={allowed ? undefined : blockedReason(column)}
+                onPress={() => {
+                  onMove({
+                    card: info.card,
+                    fromColumnId: info.fromColumn.id,
+                    fromIndex: info.fromIndex,
+                    toColumnId: column.id,
+                    toIndex: column.cards.length,
+                  });
+                  onClose();
+                }}
+                style={[styles.sheetRow, { borderColor: colors.border }]}>
+                <Text style={[styles.sheetRowTitle, { color: allowed ? colors.text : colors.muted }]}>
+                  {column.title}
+                </Text>
+                {allowed ? null : (
+                  <Text style={[styles.sheetMuted, { color: colors.muted }]}>
+                    {blockedReason(column)}
+                  </Text>
+                )}
+              </Pressable>
+            ))}
+            <Pressable onPress={onClose} accessibilityRole="button" style={styles.sheetCancel}>
+              <Text style={[styles.addText, { color: colors.tint }]}>Cancel</Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+    </Modal>
   );
 }
 
@@ -138,8 +259,18 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     gap: 4,
   },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
   cardTitle: {
+    flex: 1,
     fontSize: 15,
+    fontWeight: '600',
+  },
+  cardAction: {
+    fontSize: 13,
     fontWeight: '600',
   },
   cardDescription: {
@@ -158,6 +289,38 @@ const styles = StyleSheet.create({
   addText: {
     fontSize: 14,
     fontWeight: '500',
+  },
+  sheetContainer: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+  },
+  sheet: {
+    padding: 20,
+    paddingBottom: 36,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    gap: 4,
+  },
+  sheetTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  sheetMuted: {
+    fontSize: 13,
+  },
+  sheetRow: {
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 2,
+  },
+  sheetRowTitle: {
+    fontSize: 16,
+    fontWeight: '500',
+  },
+  sheetCancel: {
+    paddingTop: 16,
+    alignItems: 'center',
   },
   input: {
     marginTop: 8,

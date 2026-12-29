@@ -7,6 +7,8 @@ export interface Task {
   title: string;
   description?: string;
   priority: Priority;
+  /** Locked cards can't be moved. */
+  locked?: boolean;
 }
 
 export const COLUMNS: KanbanColumnData<Task>[] = [
@@ -24,7 +26,10 @@ export const COLUMNS: KanbanColumnData<Task>[] = [
   {
     id: 'in-progress',
     title: 'In Progress',
-    cards: [{ id: '4', title: 'Dark mode', description: 'Theme tokens and settings toggle', priority: 'medium' }],
+    cards: [
+      { id: '4', title: 'Dark mode', description: 'Theme tokens and settings toggle', priority: 'medium' },
+      { id: '7', title: 'Security review', description: 'Locked until the audit is signed off', priority: 'high', locked: true },
+    ],
   },
   { id: 'done', title: 'Done', cards: [] },
   { id: 'archived', title: 'Archived', cards: [] },

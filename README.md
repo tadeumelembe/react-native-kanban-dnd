@@ -12,6 +12,7 @@ A customizable drag-and-drop Kanban board for React Native, built on [Reanimated
 - Custom card, header, footer, and empty-state renderers
 - Light and dark themes, color overrides, and per-element style overrides
 - Rules for which cards can be dragged and where they can be dropped
+- Screen reader actions to move cards without dragging (VoiceOver and TalkBack)
 - Fully typed, with generics for your own card and column shapes
 
 ## Requirements
@@ -221,6 +222,67 @@ Set column colors through `theme`, not `styles.column`, because the column backg
 
 While dragging, columns the card isn't allowed in fade out (see `blockedColumnOpacity`). If a card is dropped on one of them, it goes back to where it started.
 
+### Moving without dragging
+
+Dragging isn't the only way to move a card. To build your own "Move to column" picker, use `getMoveTargets`. It applies the same rules as the board, so the picker can't bypass a rule enforced while dragging. Keep the rules in one object and pass it to both:
+
+```tsx
+import { getMoveTargets, type KanbanMoveRules } from 'react-native-kanban-dnd';
+
+const rules: KanbanMoveRules<Task> = {
+  canDragCard: (card) => !card.locked,
+  canDropCard: (card, fromColumn, toColumn) => toColumn.id !== 'archived' || fromColumn.id === 'done',
+};
+
+<KanbanBoard {...rules} columns={columns} onMoveCard={onMoveCard} />;
+
+// In your picker:
+const info = getMoveTargets(columns, card.id, rules);
+// info.targets: [{ column, allowed }, ...] for every other column
+const moveTo = (column: KanbanColumnData<Task>) =>
+  onMoveCard({
+    card: info.card,
+    fromColumnId: info.fromColumn.id,
+    fromIndex: info.fromIndex,
+    toColumnId: column.id,
+    toIndex: column.cards.length,
+  });
+```
+
+`canMoveCard(columns, cardId, toColumnId, rules)` returns the same check as a boolean. The example app has a full picker.
+
+### Accessibility
+
+Each card is a single screen reader element with these actions:
+
+- **Move up** and **Move down** within its column
+- **Move to {column}** for every other column, which moves the card to the end of that column
+
+The actions go through `onMoveCard`, like a drop. After a move, focus follows the card to its new position, and the screen reader announces it (for example "Moved to Done, position 1 of 1"). A move that `canDropCard` blocks is announced instead of relying on the faded column. Locked cards have no move actions, and their hint says why.
+
+Override the text to translate it or to explain your rules:
+
+```tsx
+<KanbanBoard
+  accessibilityMessages={{
+    blocked: ({ toColumn }) =>
+      toColumn.id === 'archived' ? "Can't archive: only cards in Done can be archived." : "Can't move there.",
+    locked: () => 'Locked until review is finished',
+  }}
+  {...props}
+/>
+```
+
+| Key | Default |
+| --- | --- |
+| `moveToColumn({ card, column, allowed })` | `Move to {title}` (`, not allowed` when blocked) |
+| `moveUp`, `moveDown` | `Move up`, `Move down` |
+| `moved({ card, column, index, count })` | `Moved to {title}, position {index + 1} of {count}` |
+| `blocked({ card, fromColumn, toColumn })` | `Can't move to {title}` |
+| `locked({ card, column })` | `Can't be moved` |
+
+Because each card is one element, buttons inside a custom card aren't reachable on their own with a screen reader. Use the move actions instead.
+
 ### Events
 
 ```tsx
@@ -245,6 +307,7 @@ import * as Haptics from 'expo-haptics';
 | `onDragEnd` | `(event) => void` | | A drag finished, whether it moved the card or not |
 | `canDragCard` | `(card, column) => boolean` | | Return `false` to lock a card |
 | `canDropCard` | `(card, fromColumn, toColumn) => boolean` | | Return `false` to block a column |
+| `accessibilityMessages` | `Partial<KanbanAccessibilityMessages>` | English | Screen reader action names and announcements |
 | `renderCard` | `(info) => ReactNode` | built-in card | Custom card |
 | `renderColumnHeader` | `(info) => ReactNode` | title and count | Custom column header |
 | `renderColumnFooter` | `(info) => ReactNode` | | Rendered below the cards |
