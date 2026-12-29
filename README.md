@@ -329,7 +329,7 @@ Columns aren't virtualized: every card stays mounted.
 | `columnGap` | `number` | `12` | Space between columns |
 | `longPressDelay` | `number` | `250` | Press duration before a drag starts (ms) |
 | `autoScrollThreshold` | `number` | `60` | Distance from an edge that starts auto-scroll |
-| `autoScrollSpeed` | `number` | `12` | Maximum auto-scroll speed (points per frame) |
+| `autoScrollSpeed` | `number` | `12` | Maximum auto-scroll speed, in points per 1/60 s (the same on 120 Hz screens) |
 | `dragScale` | `number` | `1.03` | Scale of the dragged card |
 | `dragRotation` | `string` | `'2deg'` | Rotation of the dragged card |
 | `blockedColumnOpacity` | `number` | `0.4` | Opacity of columns the dragged card can't be dropped into |

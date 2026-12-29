@@ -26,7 +26,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "test": "node --experimental-strip-types --no-warnings --test test/moveCard.test.ts test/moveRules.test.ts test/getDropIndex.test.ts",
+    "test": "node --experimental-strip-types --no-warnings --test test/moveCard.test.ts test/moveRules.test.ts test/getDropIndex.test.ts test/autoScroll.test.ts test/pruneKeys.test.ts",
     "prepare": "husky && bob build",
     "example": "yarn --cwd example"
   },
