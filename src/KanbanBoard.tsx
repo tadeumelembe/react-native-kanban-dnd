@@ -14,6 +14,7 @@ import {
   type BoardConfig,
   BoardContext,
   type BoardContextValue,
+  ColumnsContext,
   type FocusRequest,
   useDragState,
 } from './context';
@@ -311,14 +312,12 @@ export function KanbanBoard<
       drag,
       config,
       containerRef,
-      columns: columns as AnyColumn[],
-      isDragging,
       focusRequest,
       moveCardTo,
       startDrag,
       endDrag,
     }),
-    [drag, config, columns, isDragging, moveCardTo, startDrag, endDrag]
+    [drag, config, moveCardTo, startDrag, endDrag]
   );
 
   return (
@@ -336,9 +335,11 @@ export function KanbanBoard<
           onLayout={(e) => viewportWidth.set(e.nativeEvent.layout.width)}
           onContentSizeChange={(w: number) => contentWidth.set(w)}
           contentContainerStyle={[styles.content, { gap: columnGap }, customStyles?.boardContent]}>
-          {columns.map((column) => (
-            <KanbanColumn key={column.id} column={column as AnyColumn} />
-          ))}
+          <ColumnsContext.Provider value={columns as AnyColumn[]}>
+            {columns.map((column) => (
+              <KanbanColumn key={column.id} column={column as AnyColumn} isDragging={isDragging} />
+            ))}
+          </ColumnsContext.Provider>
         </AnimatedScrollView>
         <DragOverlay drag={drag} config={config} active={active} />
       </Animated.View>

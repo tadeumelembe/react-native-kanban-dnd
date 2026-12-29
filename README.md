@@ -297,6 +297,15 @@ import * as Haptics from 'expo-haptics';
 />;
 ```
 
+### Performance
+
+Picking up a card doesn't re-render the other cards, and a move only re-renders the cards in the affected columns. To keep it that way on large boards:
+
+- Keep `theme`, `styles`, `accessibilityMessages`, the `render*` functions, `canDragCard`, and `canDropCard` stable. Define them outside the component, or use `useMemo` and `useCallback`. If one is created inline, every card re-renders whenever the parent does. The event callbacks (`onMoveCard`, `onDragStart`, `onDragEnd`) can be inline.
+- Update `columns` immutably and reuse the column and card objects that didn't change, like `moveCard` does.
+
+Columns aren't virtualized: every card stays mounted.
+
 ## Props
 
 | Prop | Type | Default | Description |
